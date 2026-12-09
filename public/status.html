@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>訂單狀態｜小森食堂</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+</head>
+<body>
+<main class="page">
+  <div class="banner warn" id="conn" role="status">連線中斷，重新連線中</div>
+  <div id="page"></div>
+</main>
+
+<script src="app.js"></script>
+<script>
+/* 訂單狀態頁：每 5 秒向後端查一次這筆訂單，查到「已完成」才停 */
+const id = new URLSearchParams(location.search).get('id') || '';
+const page = document.getElementById('page');
+const conn = document.getElementById('conn');
+let lastOrder = null; // 上一次查到的訂單，連線中斷時保留
+
+// 畫面：照訂單內容重畫；order 為 null 代表找不到
+function render(order) {
+  if (!order) {
+    page.innerHTML = '<div class="shop"><h1>小森食堂</h1><span>訂單狀態</span></div><div class="card state"><strong>找不到這筆訂單</strong><a class="btn secondary" href="order.html">回到點餐頁</a></div>';
+    return;
+  }
+  const s = STATUS[order.status];
+  const idx = ['pending', 'preparing', 'completed'].indexOf(order.status);
+  const big = order.status === 'completed' ? `${s.customerText} ${money(order.total)}` : s.customerText;
+  const hint = { pending: '廚房接單後，這裡會自動更新。', preparing: '餐點正在做，做好會送到你的桌上。', completed: '謝謝光臨。' }[order.status];
+  page.innerHTML = `
+    <div class="shop"><h1>小森食堂</h1><span>訂單狀態</span></div>
+    <div class="card status-card" aria-live="polite">
+      <span class="badge ${order.status}">${s.label}</span>
+      <div class="big" id="statusText">${big}</div>
+      <div class="hint">${hint}</div>
+      <div class="steps">
+        ${['待接單', '準備中', '已完成'].map((t, i) => `<span class="s ${i <= idx ? 'on' : ''}"><span class="dot">${i + 1}</span>${t}</span>${i < 2 ? '<span class="bar"></span>' : ''}`).join('')}
+      </div>
+    </div>
+    <div class="card">
+      <div class="meta"><span>訂單編號 #${order.id}</span><span>${order.tableNo} 號桌・${timeText(order.createdAt)} 送出</span></div>
+      <div class="rows">
+        ${order.items.map((l) => `<div class="r"><span>${esc(l.name)} ×${l.qty}</span><span>${money(l.price * l.qty)}</span></div>`).join('')}
+        <div class="r total"><span>合計</span><span>${money(order.total)}</span></div>
+      </div>
+    </div>
+    ${order.status === 'completed' ? '<a class="btn secondary block" href="order.html">再點一張</a>' : ''}`;
+}
+
+// 向後端查一次；成功就更新畫面，失敗就保留上一次的畫面並提示，5 秒後再試
+async function poll() {
+  try {
+    const order = await api('/api/orders/' + encodeURIComponent(id));
+    conn.classList.remove('show');
+    lastOrder = order;
+    render(order);
+    if (order.status !== 'completed') setTimeout(poll, POLL_MS);
+  } catch (err) {
+    if (err.status === 404) { conn.classList.remove('show'); render(null); return; }
+    conn.classList.add('show');
+    if (!lastOrder) page.innerHTML = '<div class="shop"><h1>小森食堂</h1><span>訂單狀態</span></div>';
+    setTimeout(poll, POLL_MS);
+  }
+}
+poll();
+</script>
+</body>
+</html>
